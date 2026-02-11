@@ -1,0 +1,53 @@
+name: Deploy (main -> EC2)
+
+on:
+  push:
+    branches: [ "main" ]
+
+concurrency:
+  group: deploy-main
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: [self-hosted, Linux, X64, prod]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Deploy to /var/www/api/layerbase-api (rsync)
+        run: |
+          set -euo pipefail
+          DEPLOY_PATH="/var/www/api/layerbase-api"
+
+          # Asegura carpeta destino
+          mkdir -p "$DEPLOY_PATH"
+
+          # Sync del workspace (checkout) hacia el path real
+          rsync -av --delete \
+            --exclude ".git/" \
+            --exclude ".github/" \
+            --exclude ".env" \
+            --exclude "storage/" \
+            --exclude "vendor/" \
+            --exclude "node_modules/" \
+            ./ "$DEPLOY_PATH/"
+
+          echo " Synced to $DEPLOY_PATH"
+
+      - name: Nginx config test
+        run: |
+          sudo /usr/sbin/nginx -t
+
+      - name: Reload nginx
+        run: |
+          sudo /bin/systemctl reload nginx
+
+      - name: Health check (local)
+        run: |
+          curl -fsS http://localhost/health
+          echo "Heealth OK"
+
